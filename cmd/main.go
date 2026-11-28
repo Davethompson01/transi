@@ -13,7 +13,9 @@ import (
 
 	"transi/internals/handler"
 	"transi/internals/middleware"
+	"transi/internals/repositary"
 	"transi/internals/route"
+	"transi/internals/rss"
 	auth "transi/internals/telegram"
 
 	"github.com/go-chi/chi"
@@ -40,6 +42,29 @@ func main() {
 		log.Fatal("Database connection failed:", err)
 	}
 
+	// initialize rss ingestion
+	// 1. RSS Fetcher
+	rssFetcher := rss.NewFetcher()
+
+	// 2. PostgreSQL Repository
+	rssRepository := repositary.NewRSSRepository(db)
+
+	// 3. RabbitMQ Publisher
+	rabbitMQPublisher := rabbitmq.NewPublisher(rabbitChannel)
+
+	// 4. RSS Service
+	rssService := rss.NewService(
+		rssFetcher,
+		rssRepository,
+		rabbitMQPublisher,
+	)
+
+	// Run RSS ingestion in background.
+	go func() {
+		if err := rssService.Run(appCtx); err != nil {
+			log.Printf("RSS service stopped: %v", err)
+		}
+	}()
 	// 3. Initialize Telegram session encryption.
 	sessionCipher, err := auth.NewSessionCipher(
 		os.Getenv("TELEGRAM_SESSION_ENCRYPTION_KEY"),
